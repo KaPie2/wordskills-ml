@@ -1,0 +1,9 @@
+data_out/
+*.zip
+*.joblib
+*.csv
+*.xlsx
+.ipynb_checkpoints/
+__pycache__/
+.venv/
+.check*.py
