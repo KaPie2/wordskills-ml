@@ -18,13 +18,13 @@ if not path.exists():
         label = st.sidebar.selectbox("Модель", list(available))
         path = available[label]
 if not path.exists():
-    st.warning("Завершите B6 и положите model.joblib рядом с app.py.")
+    st.warning("Завершите B9 и положите model.joblib рядом с app.py.")
     st.stop()
 
-# Используем только собственный файл, сохранённый в B6.
+# Используем только собственный файл, сохранённый в B9.
 bundle = joblib.load(path)
 if "metrics" not in bundle:
-    st.error("Положите рядом с приложением модель из новой версии B6.")
+    st.error("Положите рядом с приложением модель из новой версии B9.")
     st.stop()
 model = bundle["model"]
 fields = list(model.feature_names_in_)
