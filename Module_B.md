@@ -3,7 +3,7 @@
 ## B1. Восстановление из data.zip
 После перерыва достаточно архива из A и ячеек ниже. Если в PDF задана конкретная метрика, измените METRIC. Для MAE и RMSE меньшее значение лучше, для R² — большее. До B6 тест не участвует в выборе модели.
 
-```python
+~~~python
 import json
 from zipfile import ZipFile
 import numpy as np
@@ -27,12 +27,12 @@ with ZipFile("data.zip") as z:
 X_train, y_train = train.drop(columns=TARGET), train[TARGET]
 X_test, y_test = test.drop(columns=TARGET), test[TARGET]
 print(TARGET, meta["unit"], X_train.shape, X_test.shape)
-```
+~~~
 
 ## B2. Связи внутри X
 Пирсон оценивает линейную связь, Спирмен сравнивает ранги, Кендалл — согласованность порядка пар. Знак показывает направление. Для читаемости оставлены первые восемь непостоянных числовых полей. Подставьте содержательно важные названия в cols. Если числовых полей мало, используйте блок для категорий.
 
-```python
+~~~python
 cols = [c for c in num if X_train[c].nunique() > 1][:8]
 if len(cols) >= 2:
     fig, axes = plt.subplots(1, 3, figsize=(18, 5))
@@ -58,12 +58,12 @@ if len(cat) >= 2:
         print("Нормированная взаимная информация:", normalized_mutual_info_score(pair_data[a], pair_data[b]))
         sns.heatmap(counts.iloc[:12, :12], cmap="Blues")
         plt.show()
-```
+~~~
 
 ## B3. Парные графики, линии уровня и ящики с усами
 Линии уровня здесь показывают плотность наблюдений. Ниже в B6 есть второй вариант для равного прогноза. Boxplot сравнивает медиану цели и разброс по группам. Если категорий нет, делим числовой признак по квантилям.
 
-```python
+~~~python
 sample = train.sample(min(500, len(train)), random_state=SEED)
 if cols:
     sns.pairplot(sample[cols[:4] + [TARGET]], diag_kind="hist", corner=True)
@@ -75,20 +75,21 @@ if cols:
     plt.show()
 if cat or cols:
     group = X_train[cat[0]] if cat else pd.qcut(X_train[cols[0]], 4, duplicates="drop")
+    display(y_train.groupby(group, observed=True).agg(["count", "median"]))
     sns.boxplot(x=group, y=y_train, order=group.value_counts().head(8).index)
     plt.xticks(rotation=25)
     plt.tight_layout()
     plt.show()
-```
+~~~
 
 **Как написать вывод.** «Самая сильная линейная связь у … и …, r = … . По Спирмену …, по Кендаллу … . На графике видно … . В группе … медиана цели выше на …». В примере площадь и комнаты связаны, поэтому важность может распределяться между ними.
 
-## B4. Отбор и сравнение трёх моделей
+## B4. Отбор и сравнение четырёх моделей
 VarianceThreshold исключает константы без использования цели. F-тест оценивает линейную связь каждого преобразованного поля с y. Сравним половину полей и все поля. Для каждого варианта заново обучим предобработку на обучающей части каждого сгиба.
 
-Ridge — линейная модель со штрафом за большие коэффициенты. Дерево ищет пороги. Случайный лес усредняет деревья. Для сравнения добавим простой прогноз константой. Время можно сократить, уменьшив n_estimators.
+Ridge — линейная модель со штрафом за большие коэффициенты. Дерево ищет пороги. Случайный лес усредняет деревья. Бустинг по очереди исправляет ошибки предыдущих деревьев. Для сравнения добавим простой прогноз константой. Время можно сократить, уменьшив n_estimators.
 
-```python
+~~~python
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import make_pipeline, Pipeline
 from sklearn.impute import SimpleImputer
@@ -98,7 +99,7 @@ from sklearn.linear_model import Ridge
 from sklearn.tree import DecisionTreeRegressor
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.dummy import DummyRegressor
-from sklearn.model_selection import GridSearchCV, KFold, cross_val_score
+from sklearn.model_selection import GridSearchCV, KFold
 from sklearn.base import clone
 
 def make_prep(num, cat):
@@ -122,40 +123,82 @@ display(effects.sort_values("F", ascending=False).head(15))
 effects.nlargest(10, "Важность в лесу")["Важность в лесу"].sort_values().plot.barh()
 plt.tight_layout()
 plt.show()
-```
+~~~
 
-### Подбор параметров
-В sklearn ошибки в scoring идут со знаком минус, чтобы больший результат всегда был лучше. В таблице возвращаем привычный знак. Смотрите на среднее и разброс по трём разбиениям.
+### B4.1. Одна функция для всех экспериментов
+Выполните эту ячейку один раз. Вызов add_model принимает название, модель и при необходимости сетку параметров. Функция проверяет варианты на одинаковых разбиениях train. В таблицу попадает лучшая настройка каждого алгоритма, в models — готовый конвейер. Повторный вызов с тем же названием обновляет строку. Для отдельного эксперимента дайте новое имя.
 
-```python
+Все значения — средние по сгибам CV. У MAE, MSE и RMSE лучше меньше, у R² — больше. Столбец σ показывает разброс основной метрики. После подбора эти оценки могут быть оптимистичными, поэтому один раз оцениваем победителя на отложенном тесте.
+
+~~~python
 cv = KFold(n_splits=3, shuffle=True, random_state=SEED)
-pipe = Pipeline([("prep", prep), ("var", VarianceThreshold()),
-                 ("select", SelectPercentile(f_regression)), ("model", ridge)])
-grid = [
-    {"model": [ridge], "model__alpha": [0.1, 10]},
-    {"model": [tree], "model__max_depth": [4, None]},
-    {"model": [forest], "model__max_depth": [6, None]},
-]
-for params in grid:
-    params["select__percentile"] = [50, 100] if len(names) >= 2 else [100]
-search = GridSearchCV(pipe, grid, cv=cv, scoring=scoring, error_score="raise")
-search.fit(X_train, y_train)
-best = search.best_estimator_
-sign = 1 if METRIC == "R2" else -1
-results = pd.DataFrame(search.cv_results_).sort_values("rank_test_score")
-results["Модель"] = results.param_model.map(lambda m: type(m).__name__)
-results[METRIC] = sign * results.mean_test_score
-display(results[["Модель", METRIC, "std_test_score", "params"]])
+scores = {"MAE": "neg_mean_absolute_error", "MSE": "neg_mean_squared_error",
+          "RMSE": "neg_root_mean_squared_error", "R2": "r2"}
+results, models = {}, {}
+
+def leaderboard():
+    return (pd.DataFrame.from_dict(results, orient="index")
+            .rename_axis("Модель").sort_values(METRIC, ascending=METRIC != "R2"))
+
+def add_model(name, model, params=None, *, processor=None, select=True):
+    # В params пишем обычные параметры модели, например {"max_depth": [3, 6]}.
+    transform = prep if processor is None else processor
+    pipe = Pipeline([("prep", clone(transform)), ("var", VarianceThreshold()),
+                     ("select", SelectPercentile(f_regression)), ("model", clone(model))])
+    grid = {"model__" + key: values for key, values in (params or {}).items()}
+    grid["select__percentile"] = [50, 100] if select and len(names) >= 2 else [100]
+    search = GridSearchCV(pipe, grid, cv=cv, scoring=scores, refit=METRIC,
+                          error_score="raise", n_jobs=1)
+    search.fit(X_train, y_train)
+    idx, report = search.best_index_, search.cv_results_
+    row = {}
+    for key in scores:
+        value = report["mean_test_" + key][idx]
+        row[key] = value if key == "R2" else -value
+    row["σ " + METRIC] = report["std_test_" + METRIC][idx]
+    row["Отбор, %"] = search.best_params_["select__percentile"]
+    row["Параметры"] = {k[7:]: v for k, v in search.best_params_.items() if k.startswith("model__")}
+    results[name] = row
+    models[name] = search.best_estimator_
+    return leaderboard().round(4)
+~~~
+
+### B4.2. Запуск моделей
+Для нового алгоритма добавьте строку с add_model перед выбором победителя. Для сравнения без подбора используйте например display(add_model("Ridge без отбора", Ridge(solver="lsqr"), select=False)). Перезапустите B4.1, если изменились данные или метрика.
+
+~~~python
+from sklearn.ensemble import GradientBoostingRegressor
 dummy = DummyRegressor(strategy="median" if METRIC == "MAE" else "mean")
-print("Константа, CV:", sign * cross_val_score(dummy, X_train, y_train, cv=cv, scoring=scoring).mean())
-print("Лучшая модель:", search.best_params_, METRIC, sign * search.best_score_)
+add_model("Константа", dummy, select=False)
+add_model("Ridge", ridge, {"alpha": [0.1, 1, 10, 100]})
+add_model("Дерево", tree, {"max_depth": [3, 6, None], "min_samples_leaf": [2, 8]})
+add_model("Случайный лес", forest, {"max_depth": [6, None], "min_samples_leaf": [1, 4]})
+add_model("Бустинг", GradientBoostingRegressor(random_state=SEED),
+          {"n_estimators": [60, 120], "max_depth": [1, 2], "learning_rate": [0.05, 0.1]})
+display(leaderboard().round(4))
+~~~
+
+### B4.3. Итог сравнения на обучении
+Сортируем по выбранному критерию до округления. Выполните эту ячейку снова после добавления модели. Сохраните таблицу для отчёта.
+
+~~~python
+table = leaderboard()
+table.to_csv("comparison.csv", encoding="utf-8-sig")
+winner = table.index[0]
+best = models[winner]
+print("Победитель:", winner, results[winner]["Параметры"])
 print("Оставлены:", best[:-1].get_feature_names_out())
-```
+ax = table[METRIC].plot.barh(xerr=table["σ " + METRIC], capsize=4, color="#157c80",
+                             title=METRIC + " на CV · среднее и стандартное отклонение")
+ax.invert_yaxis()
+plt.tight_layout()
+plt.show()
+~~~
 
 ## B5. Перестановочная важность исходных признаков
 Перемешиваем один столбец и смотрим, насколько растёт ошибка или падает R². Используем часть train. Эта оценка помогает объяснить выбор модели, строки уже участвовали в CV. При сильной связи двух признаков один может заменять другой.
 
-```python
+~~~python
 from sklearn.inspection import permutation_importance
 
 i, j = next(cv.split(X_train, y_train))
@@ -167,12 +210,12 @@ display(importance.tail(10))
 importance.tail(10).plot.barh(title="Падение R²" if METRIC == "R2" else "Рост " + METRIC)
 plt.tight_layout()
 plt.show()
-```
+~~~
 
 ## B6. Итоговый тест, остатки и сохранение
 MAE — средний модуль ошибки в единицах цели. MSE измеряется в квадрате единиц. RMSE сильнее реагирует на крупные промахи. Отрицательный R² означает результат хуже постоянного прогноза средним тестовой цели. MAPE нестабилен вблизи нуля, используйте его только для подходящих величин.
 
-```python
+~~~python
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 pred = best.predict(X_test)
@@ -195,17 +238,19 @@ ax[1].set(xlabel="Прогноз", ylabel="Факт − прогноз", title="
 plt.tight_layout()
 plt.show()
 
-bundle = dict(meta, model=best, schema=schema.drop(index=TARGET), rows=len(X_train), metrics=metrics)
+bundle = dict(meta, model=best, schema=schema.drop(index=TARGET), rows=len(X_train), metrics=metrics, winner=winner)
 joblib.dump(bundle, "model.joblib")
 loaded = joblib.load("model.joblib")
 np.testing.assert_allclose(loaded["model"].predict(X_test), pred)
 print("Модель сохранена, прогнозы после загрузки совпадают")
-```
+print("Средний остаток:", errors["Остаток"].mean())
+print("Прогноз константой на тесте, MAE:", mean_absolute_error(y_test, models["Константа"].predict(X_test)))
+~~~
 
 ### Дополнительно · линии равной прогнозируемой величины
 Меняем два признака в пределах 5–95-го процентилей. Остальные фиксируем как у первой строки. Это срез модели, некоторые сочетания могут редко встречаться на практике.
 
-```python
+~~~python
 if len(cols) >= 2:
     a, b = cols[:2]
     xx, yy = np.meshgrid(*[np.linspace(*X_train[c].quantile([.05, .95]), 40) for c in (a, b)])
@@ -217,6 +262,6 @@ if len(cols) >= 2:
     plt.xlabel(a)
     plt.ylabel(b)
     plt.show()
-```
+~~~
 
 **Вывод B.** «По итогам трёх разбиений выбрана … с параметрами … . Значение … на CV составило … против … у константы. На тесте прогноз в среднем отклоняется на … [единиц] по MAE. Наибольший рост ошибки при перемешивании дали … . На графике остатков …». Положительный остаток означает заниженный прогноз. Если разброс увеличивается вместе с прогнозом, укажите, где модель менее надёжна.

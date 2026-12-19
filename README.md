@@ -1,19 +1,34 @@
-# WordSkills · Регрессия за 4 часа
+# WordSkills · Регрессия
 
-**[Открыть Report_13.ipynb](Report_13.ipynb)** · [Примеры выводов](REPORT.md)
+**[Шаблон для экзамена](Шаблон.ipynb)** · [Решение на Kaggle с графиками](Housing.ipynb) · [Варианты обработки](Variants.md) · [Сравнение экспериментов](Experiments.ipynb)
 
-| Модуль | Что делаем | Что получаем |
+| Модуль | Что сделать | Результат |
 |---|---|---|
-| [A · 90 мин](Module_A.md) | Загружаем таблицы, проверяем цель, пропуски и повторы, делим выборку, исследуем выбросы и готовим признаки | Отчёт, data.zip и example.csv |
-| [B · 90 мин](Module_B.md) | Строим графики, проверяем связи, отбираем признаки, сравниваем Ridge, дерево и лес, анализируем ошибки | Метрики, выводы и model.joblib |
-| [C · 60 мин](Module_C.md) | Запускаем [app.py](app.py), загружаем файл и проверяем прогнозы | predictions.csv и четыре скриншота |
+| [A · 90 мин](Module_A.md) | Проверить цель, типы, пропуски и выбросы. Разделить данные и подготовить признаки | Отчёт и data.zip |
+| [B · 90 мин](Module_B.md) | Исследовать связи, сравнить четыре регрессора, проверить победителя на тесте | [Таблица моделей](comparison.csv) и model.joblib |
+| [C · 60 мин](Module_C.md) | Запустить [приложение](app.py), загрузить файл, проверить выгрузку | [Четыре скриншота для защиты](Demo.md) и [прогнозы](predictions.csv) |
 
-**На экзамене** откройте ссылку нужного модуля для просмотра кода без скачивания. Каждый блок Python — одна ячейка. Сверьте имена файлов и требования с PDF.
+### Завтра на экзамене
 
-1. В **A1** укажите FILE, TARGET, DROP, описание и единицы. Проверьте разделитель CSV и коды категорий. В A2 посмотрите имена столбцов. Сохраните копию после A6.
-2. В **B1** выберите METRIC по заданию. По умолчанию MAE. Если ядро перезапустилось, положите data.zip рядом с ноутбуком и начните с B1.
-3. Для **C** положите app.py рядом с model.joblib и выполните `python -m streamlit run app.py`. Проверьте example.csv.
+В **A1** замените FILE, TARGET, DROP, AS_CATEGORY, описание и единицы. Проверьте разделители в A2. В **B1** укажите METRIC по заданию. Переименуйте свою копию шаблона по PDF. Ссылки A, B и C открывают код по ячейкам прямо в браузере.
 
-**Для тренировки** оставьте FILE = None и выполните ноутбук целиком. Он создаст пример про квартиры без скачивания данных. Новый запуск заменяет учебные файлы. Смените номер 13 и заполните выводы своими результатами.
+В **B4.2** после создания функции добавляйте модели по одной. Таблица обновляется по имени, сортируется по основной метрике и сохраняется в B4.3.
 
-[Соединение таблиц](https://pandas.pydata.org/docs/reference/api/pandas.merge.html) · [Предобработка](https://scikit-learn.org/stable/auto_examples/compose/plot_column_transformer_mixed_types.html) · [Метрики](https://scikit-learn.org/stable/modules/model_evaluation.html) · [Важность](https://scikit-learn.org/stable/modules/permutation_importance.html) · [Streamlit](https://docs.streamlit.io/develop/api-reference/widgets/st.file_uploader)
+~~~python
+display(add_model("Дерево 5", DecisionTreeRegressor(max_depth=5, random_state=42), select=False))
+display(add_model("Моя Ridge", ridge, {"alpha": [1, 10, 100]}))
+~~~
+
+Для уже полученных прогнозов есть [функция record](Variants.md#models). [Как объяснить результаты](REPORT.md).
+
+### Репетиция на Housing
+
+[Housing.csv](Housing.csv) взят из [Housing Prices Dataset на Kaggle](https://www.kaggle.com/datasets/yasserh/housing-prices-dataset), версия 1, лицензия CC0. В таблице 545 домов. Единица площади и валюта не уточнены.
+
+1. В окружении с [библиотеками](requirements.txt) откройте Housing.ipynb рядом с CSV и выполните все ячейки. Готовые графики уже видны на GitHub.
+2. По желанию выполните Experiments.ipynb после A на том же архиве. Сравните удаление и ограничение выбросов, кодирование и логарифм цели.
+3. Выполните в терминале `python -m streamlit run app.py` и загрузите [example.csv](example.csv). Модель и архив создаются локально. Загружайте только собственные joblib-файлы.
+
+В шаблоне FILE = None запускает независимый пример с пропусками и дублями. У двух ноутбуков одинаковые имена выходных файлов. Запускайте их в разных папках или сохраняйте результаты перед новой тренировкой.
+
+[Предобработка](https://scikit-learn.org/stable/auto_examples/compose/plot_column_transformer_mixed_types.html) · [Метрики](https://scikit-learn.org/stable/modules/model_evaluation.html) · [Важность](https://scikit-learn.org/stable/modules/permutation_importance.html) · [Streamlit](https://docs.streamlit.io/develop/api-reference/widgets/st.file_uploader)

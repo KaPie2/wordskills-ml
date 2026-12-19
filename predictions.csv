@@ -1,0 +1,11 @@
+﻿area,bedrooms,bathrooms,stories,mainroad,guestroom,basement,hotwaterheating,airconditioning,parking,prefarea,furnishingstatus,prediction
+5900,4,2,2,no,no,yes,no,no,1,no,unfurnished,5208954.753969319
+6500,3,2,3,yes,no,no,no,yes,0,yes,furnished,7149103.759694799
+4040,2,1,1,yes,no,no,no,no,0,no,semi-furnished,3127324.8558758046
+5000,3,1,2,yes,no,no,no,yes,0,no,semi-furnished,4594716.233580059
+3960,3,1,1,yes,no,no,no,no,0,no,furnished,3319978.1284096083
+6720,3,1,1,yes,no,no,no,no,0,no,unfurnished,3566734.6684430446
+8520,3,1,1,yes,no,no,no,yes,2,no,furnished,5600354.788723872
+4990,4,2,2,yes,yes,yes,no,no,0,yes,furnished,6346807.650681193
+3240,2,1,1,no,yes,no,no,no,1,no,unfurnished,2778338.1778200376
+2700,3,1,1,no,no,no,no,no,0,no,furnished,2672307.3832173105

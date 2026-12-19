@@ -22,22 +22,23 @@ page = st.sidebar.radio("Раздел", ["О данных", "Прогноз"])
 st.caption(f"Регрессия · {bundle['target']} · {unit}")
 
 if page == "О данных":
-    st.title("Добро пожаловать в приложение для прогноза")
+    st.title("Добро пожаловать!")
     st.write(bundle["description"] or f"По параметрам каждой строки оцениваем {bundle['target']}.")
-    st.write("Модель", type(model[-1]).__name__)
+    st.write("Модель", bundle.get("winner", type(model[-1]).__name__))
     a, b, c = st.columns(3)
     a.metric("Строк в обучении", bundle["rows"])
     b.metric("Признаков", len(fields))
-    c.metric("MAE на тесте", f"{bundle['metrics']['MAE']:.3f} {unit}")
+    c.metric("MAE на тесте", f"{bundle['metrics']['MAE']:,.0f} {unit}")
     st.subheader("Поля входной таблицы")
     st.dataframe(bundle["schema"])
     st.caption("На странице «Прогноз» загрузите таблицу без цели. Лишние поля сохранятся в результате.")
 else:
     st.title("Прогноз по файлу")
     st.write("Обязательные поля", ", ".join(fields))
-    sep = st.selectbox("Разделитель CSV", [",", ";"])
-    decimal = st.selectbox("Десятичный знак", [".", ","])
-    encoding = st.selectbox("Кодировка CSV", ["utf-8-sig", "cp1251"])
+    a, b, c = st.columns(3)
+    sep = a.selectbox("Разделитель CSV", [",", ";"])
+    decimal = b.selectbox("Десятичный знак", [".", ","])
+    encoding = c.selectbox("Кодировка CSV", ["utf-8-sig", "cp1251"])
     upload = st.file_uploader("Таблица CSV или Excel", type=["csv", "xlsx", "xlsm"])
     if upload is not None:
         try:
@@ -63,7 +64,7 @@ else:
             if st.button("Рассчитать прогноз", type="primary"):
                 result = raw.assign(prediction=model.predict(inputs))
                 st.success(f"Готово · строк {len(result)} · единицы прогноза {unit}")
-                st.dataframe(result)
+                st.dataframe(result[["prediction"] + list(raw.columns)])
                 st.download_button("Скачать прогнозы", result.to_csv(index=False).encode("utf-8-sig"),
                                    "predictions.csv", "text/csv")
         except Exception as error:

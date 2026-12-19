@@ -10,3 +10,16 @@
 Сделайте по скриншоту каждого шага. Для проверки ошибки удалите из копии таблицы один обязательный столбец. Приложение должно назвать недостающее поле.
 
 **Вывод C.** «Приложение прогнозирует … в … . На тесте MAE составила … . Загружено … строк, получено … прогнозов. При отсутствии … показано сообщение … . Ограничение модели — …».
+
+
+Проверка работы модели на таблице без ответов приведена ниже.
+
+~~~python
+# Контрольный прогноз для C. Воспроизводим структуру файла приложения.
+with ZipFile("data.zip") as z:
+    example = read_part("example.csv")
+output = example.assign(prediction=loaded["model"].predict(example))
+np.testing.assert_allclose(output["prediction"], pred[:len(example)])
+output.to_csv("predictions.csv", index=False, encoding="utf-8-sig")
+display(output)
+~~~
