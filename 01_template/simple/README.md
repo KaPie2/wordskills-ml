@@ -1,0 +1,740 @@
+# Простой шаблон регрессии
+
+[Открыть ноутбук](Простой_шаблон.ipynb) · [Признаки](features.csv) · [Цены](target.csv) · [Другие способы обработки](../Variants.md)
+
+**С чего начать.** Запусти ноутбук в этой папке. Оба CSV получены из [Housing](../../03_housing/Housing.csv). В них добавлен общий ID. В A2 есть три варианта загрузки. Выбери один. Для поиска по странице нажми Ctrl+F и введи номер шага.
+
+| Что нужно | Куда перейти |
+|---|---|
+| Объединить два файла и понять assert | [A2](#files) |
+| Проверить пропуски, дубли и выбросы | [A3–A7](#clean) |
+| Заполнить пропуски и закодировать категории | [A8](#prepare) |
+| Построить графики и оценить связи | [B1–B3](#links) |
+| Собрать метрики в таблицу | [B4](#record) |
+| По одной обучить и сравнить модели | [B5–B6](#fit) |
+| Сохранить результат | [B9](#save) |
+| Проверить приложение | [C](#app) |
+
+Для своих данных проверь названия в A2, A4, A6, A7, B2 и описание в B9. Пример рассчитан на независимые строки, два и более числовых признака и хотя бы одну категорию. Для времени и групп используй [расширенный шаблон](../Шаблон.ipynb). В простом примере CV использует три последовательных сгиба уже перемешанного обучения, поэтому результаты могут немного отличаться от большого решения.
+
+# Регрессия с нуля · простой шаблон
+
+Открой ноутбук в его папке и выполни ячейки сверху вниз. Для тренировки рядом лежат две части [Housing](../../03_housing/Housing.csv). Порядок строк в них одинаковый, а для тренировки добавлен номер дома. На экзамене меняй строки с пометкой **ЗАМЕНИ**. Примеры выводов относятся только к Housing.
+
+**Как читать шаблон.** Ячейки с кодом запускай по порядку. Варианты в тексте нужны на замену конкретному шагу. Их не нужно запускать все подряд.
+
+# A · Готовим данные
+## A1. Подключаем библиотеки
+
+~~~python
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+~~~
+
+<a id="files"></a>
+
+## A2. Читаем признаки и цену из разных файлов
+
+**ЗАМЕНИ** имя цели и пути. Если весь заголовок оказался в одном столбце, проверь разделитель. Например, для точки с запятой укажи sep=";".
+
+~~~python
+target = "price"
+~~~
+
+~~~python
+df = pd.read_csv("features.csv")
+df.head()
+~~~
+
+~~~python
+answers = pd.read_csv("target.csv")
+answers.head()
+~~~
+
+В таблице признаков 12 характеристик и ID. В таблице ответов — ID и цена. Сравним размеры.
+
+~~~python
+print(df.shape)
+print(answers.shape)
+~~~
+
+### Зачем нужен assert?
+
+Это проверка предположения. Когда условие верно, Python молча идёт дальше. Если оно ложно, ячейка останавливается с ошибкой AssertionError и твоим сообщением. Строки не удаляются и не исправляются.
+
+Например, при 545 домах и 544 ответах нельзя просто склеить строки. Но даже если строк поровну, ответы могут идти в другом порядке.
+
+~~~python
+assert len(df) == len(answers), "Число домов и цен не совпадает"
+~~~
+
+### Основной вариант. Есть общий ID
+
+Проверим, что идентификаторы заполнены и для каждого дома есть ответ. merge соединяет по значению ID, даже если строки перемешаны. validate проверяет, что каждый ID встречается по одному разу с обеих сторон.
+
+~~~python
+assert df["id"].notna().all() and answers["id"].notna().all(), "Есть пустые ID"
+assert set(df["id"]) == set(answers["id"]), "Наборы ID различаются"
+~~~
+
+~~~python
+df = df.merge(answers, on="id", how="left", validate="one_to_one")
+df.head()
+~~~
+
+**Вариант 2. Два файла без ID.** Вместо проверок ID и merge вставь этот код после чтения. Используй его, только если в задании подтверждён одинаковый порядок. До объединения не сортируй и не удаляй отдельные строки.
+
+~~~python
+assert len(df) == len(answers), "Разное число строк"
+df[target] = answers[target].to_numpy()
+~~~
+
+**Вариант 3. Всё в одном файле.** Вместо чтения двух файлов и объединения оставь только target и одну строку чтения.
+
+~~~python
+target = "price"
+df = pd.read_csv("train.csv")  # или pd.read_excel("train.xlsx")
+~~~
+
+**Пример вывода.** Получена общая таблица из 545 домов. Я сопоставила признаки и цены по уникальному ID. После соединения число строк сохранилось.
+
+<a id="clean"></a>
+
+## A3. Смотрим, что внутри таблицы
+
+~~~python
+df.info()
+~~~
+
+~~~python
+df.describe(include="all").T
+~~~
+
+~~~python
+df.isna().sum()
+~~~
+
+~~~python
+df.duplicated().sum()
+~~~
+
+**Пример вывода.** В исходной таблице нет пропусков. Уникальный ID может скрыть повторы содержимого, поэтому дополнительно проверю строки без него.
+
+## A4. Чистим данные
+
+**ЗАМЕНИ** список исключаемых полей. Если ID нет, укажи drop_cols = []. Убери также признаки, которые становятся известны после события. Если по условию надо исключить определённые записи, сделай это до разделения X и y. Например, для заказов можно использовать `df = df[df["status"] != "отменён"].copy()`.
+
+~~~python
+drop_cols = ["id"]
+~~~
+
+~~~python
+df = df.dropna(subset=[target])
+~~~
+
+~~~python
+df.drop(columns=drop_cols).duplicated().sum()
+~~~
+
+Удаляй строки только при подтверждённом техническом повторе. Если у разных домов совпали характеристики, оставь оба. При необходимости используй `df = df.drop_duplicates()` для полных копий.
+
+**Пример вывода.** Полных повторов не обнаружено. ID нужен для сопоставления, но его порядковый номер не описывает дом. В этой таблице дома отсортированы по цене, поэтому номер особенно опасен для модели.
+
+## A5. Отделяем ответ и делим выборку
+
+X — то, что известно до прогноза. y — число, которое хотим предсказать.
+
+~~~python
+X = df.drop(columns=drop_cols + [target])
+y = df[target]
+~~~
+
+~~~python
+from sklearn.model_selection import train_test_split
+~~~
+
+~~~python
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+~~~
+
+~~~python
+print("Обучение", X_train.shape)
+print("Тест", X_test.shape)
+~~~
+
+**Пример вывода.** Для обучения оставила 436 домов, для теста 109. Строки упорядочены по цене, поэтому перемешала их. Считаю дома независимыми. Для прогноза будущего выбирай разбиение по времени, для повторных измерений одного объекта — по группам. [Альтернативы](../Variants.md#split).
+
+## A6. Разбираем признаки
+
+~~~python
+num = X_train.select_dtypes(include="number").columns.tolist()
+cat = X_train.columns.drop(num).tolist()
+print("Числа", num)
+print("Категории", cat)
+~~~
+
+**ЗАМЕНИ** словарь по своему описанию. Если район записан числовым кодом, до A5 можно перевести его в текст через `df["district"] = df["district"].astype("string")`. Следи за сохранением пропусков и за типами при загрузке новых данных.
+
+~~~python
+meaning = {
+    "area": "Площадь", "bedrooms": "Спальни", "bathrooms": "Ванные комнаты",
+    "stories": "Этажи", "parking": "Парковочные места", "mainroad": "Выход на дорогу",
+    "guestroom": "Гостевая комната", "basement": "Подвал", "hotwaterheating": "Водяное отопление",
+    "airconditioning": "Кондиционер", "prefarea": "Предпочтительный район",
+    "furnishingstatus": "Меблировка", "price": "Цена, денежные единицы"
+}
+~~~
+
+~~~python
+train = X_train.copy()
+train[target] = y_train
+~~~
+
+~~~python
+schema = pd.DataFrame(index=train.columns)
+schema["Описание"] = pd.Series(meaning)
+schema["Тип"] = train.dtypes.astype(str)
+schema["Пропуски"] = train.isna().sum()
+schema["Уникальных"] = train.nunique()
+schema
+~~~
+
+~~~python
+train.describe(include="all").T
+~~~
+
+~~~python
+train.hist(figsize=(11, 6), bins=20)
+plt.tight_layout()
+plt.show()
+~~~
+
+**Пример вывода.** В X пять числовых и семь категориальных полей. У цены длинный правый хвост. Проверю крупные значения отдельно.
+
+## A7. Ищем выбросы
+
+**ЗАМЕНИ** area на непрерывный признак. IQR — расстояние от первого квартиля до третьего. Сначала найдём подозрительные строки.
+
+~~~python
+feature = "area"
+q1 = X_train[feature].quantile(0.25)
+q3 = X_train[feature].quantile(0.75)
+iqr = q3 - q1
+~~~
+
+~~~python
+low = q1 - 1.5 * iqr
+high = q3 + 1.5 * iqr
+outliers = (X_train[feature] < low) | (X_train[feature] > high)
+print("За границами", outliers.sum())
+~~~
+
+~~~python
+X_train.loc[outliers].head()
+~~~
+
+**Пример вывода.** За границами IQR оказалось 11 домов. Большая площадь возможна, поэтому оставляю эти строки.
+
+**Если в условии требуется удалить ошибочные записи**, применяй одно и то же условие к признакам и ответам. Например, для невозможной площади после разбиения:
+
+~~~python
+bad = X_train[feature] <= 0
+X_train = X_train.loc[~bad].copy()
+y_train = y_train.loc[~bad].copy()
+~~~
+
+Не удаляй неудобные наблюдения из теста ради улучшения оценки. [Как сравнить удаление, ограничение и сохранение](../Variants.md#outliers).
+
+<a id="prepare"></a>
+
+## A8. Готовим числа и категории
+
+Эту часть достаточно понять один раз. Чтобы при проверке и в приложении применялись те же преобразования, объединим шаги в конвейер. В нём нет собственных функций.
+
+~~~python
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import make_pipeline
+~~~
+
+Числа. Пустое значение заменяем медианой. Масштабирование нужно для Ridge. Для симметричных распределений вместо median можно попробовать mean.
+
+~~~python
+numbers = make_pipeline(
+    SimpleImputer(strategy="median"),
+    StandardScaler()
+)
+~~~
+
+Категории. Заполняем модой и создаём индикаторы. Неизвестные значения не вызовут ошибку. Для отдельной категории пропуска можно заменить первый шаг на `SimpleImputer(strategy="constant", fill_value="Нет данных")`.
+
+~~~python
+categories = make_pipeline(
+    SimpleImputer(strategy="most_frequent"),
+    OneHotEncoder(handle_unknown="ignore")
+)
+~~~
+
+Указываем, какие столбцы направить в каждую ветку.
+
+~~~python
+prep = ColumnTransformer([
+    ("numbers", numbers, num),
+    ("categories", categories, cat)
+])
+~~~
+
+Проверяем результат. В B передадим в модели исходный X_train. Каждый раз при проверке модель сама заново обучит преобразования на нужных строках.
+
+~~~python
+train_ready = prep.fit_transform(X_train)
+test_ready = prep.transform(X_test)
+print(train_ready.shape, test_ready.shape)
+~~~
+
+**Пример вывода.** Пропусков в Housing нет. Заполнение предусмотрено для новых таблиц. После кодирования получилось 20 столбцов признаков. В тесте сохранён тот же порядок полей.
+
+## A9. Сохраняем результат
+
+В примере архив содержит обработанные данные. В памяти оставляем исходное разбиение для B. Если ядро перезапустилось, выполни A ещё раз. Для большого числа категорий перед преобразованием в плотную таблицу проверь размер матрицы.
+
+~~~python
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+~~~
+
+~~~python
+Path("A").mkdir(exist_ok=True)
+~~~
+
+~~~python
+for name, matrix, actual in [("train", train_ready, y_train), ("test", test_ready, y_test)]:
+    if hasattr(matrix, "toarray"):
+        matrix = matrix.toarray()
+    ready = pd.DataFrame(matrix, columns=prep.get_feature_names_out())
+    ready[target] = actual.to_numpy()
+    ready.to_csv(f"A/{name}.csv", index=False)
+~~~
+
+~~~python
+schema.to_csv("A/schema.csv", encoding="utf-8-sig")
+~~~
+
+~~~python
+with ZipFile("A/data.zip", "w", ZIP_DEFLATED) as archive:
+    archive.write("A/train.csv", "train.csv")
+    archive.write("A/test.csv", "test.csv")
+    archive.write("A/schema.csv", "schema.csv")
+~~~
+
+**Пример вывода A.** Архив A/data.zip содержит обучающую и тестовую таблицы с числовыми признаками и ценой, а также словарь исходных полей schema.csv. На этом месте сохрани копию отчёта для A.
+
+# B · Исследуем связи и сравниваем модели
+
+<a id="links"></a>
+
+## B1. Как признаки связаны друг с другом
+
+Смотрим только на числовые признаки обучения. Пирсон показывает линейную связь, Спирмен сравнивает ранги, Кендалл — согласованность порядка пар.
+
+~~~python
+X_num = X_train[num]
+~~~
+
+~~~python
+sns.heatmap(X_num.corr(method="pearson"), annot=True, fmt=".2f", cmap="vlag", vmin=-1, vmax=1)
+plt.title("Пирсон")
+plt.show()
+~~~
+
+~~~python
+sns.heatmap(X_num.corr(method="spearman"), annot=True, fmt=".2f", cmap="vlag", vmin=-1, vmax=1)
+plt.title("Спирмен")
+plt.show()
+~~~
+
+~~~python
+sns.heatmap(X_num.corr(method="kendall"), annot=True, fmt=".2f", cmap="vlag", vmin=-1, vmax=1)
+plt.title("Кендалл")
+plt.show()
+~~~
+
+**Пример вывода.** Число спален и этажность связаны положительно. У Пирсона коэффициент около 0,41, у Спирмена 0,50, у Кендалла 0,45. Эти поля не дублируют друг друга.
+
+## B2. Как читать графики
+
+Для наглядности берём до трёх числовых полей и цель. Если числовых полей меньше двух, пропусти линии уровня и объясни ограничение.
+
+~~~python
+sns.pairplot(train[num[:3] + [target]].head(500), corner=True, diag_kind="hist")
+plt.show()
+~~~
+
+Линии соединяют точки с одинаковой оценкой плотности наблюдений. Выбирай два разных числовых признака.
+
+~~~python
+sns.kdeplot(data=X_train, x=num[0], y=num[1], levels=7)
+plt.title("Линии уровня плотности")
+plt.show()
+~~~
+
+**ЗАМЕНИ** название категории. Если категорий нет, можно построить один ящик через `sns.boxplot(y=y_train)`.
+
+~~~python
+group = "furnishingstatus"
+sns.boxplot(data=train, x=group, y=target)
+plt.show()
+~~~
+
+~~~python
+train.groupby(group)[target].median()
+~~~
+
+**Пример вывода.** Медианная цена меблированных домов — 4,83 млн, без мебели — 3,43 млн. Группы могут отличаться и по площади, поэтому нельзя приписать всю разницу мебели.
+
+## B3. Связь с целью и отбор признаков
+
+Первый способ — F-тест. Чем больше F, тем выраженнее линейная связь отдельного столбца с целью. Второй способ — перестановочная важность в B7. Она покажет, насколько меняется ошибка модели.
+
+~~~python
+from sklearn.feature_selection import f_regression, VarianceThreshold
+~~~
+
+~~~python
+selector = VarianceThreshold()
+selected = selector.fit_transform(train_ready)
+fields = selector.get_feature_names_out(prep.get_feature_names_out())
+print("До отбора", train_ready.shape[1], "После", len(fields))
+~~~
+
+~~~python
+F, p = f_regression(selected, y_train)
+rating = pd.Series(F, index=fields).sort_values(ascending=False)
+rating.head(10)
+~~~
+
+~~~python
+rating.head(10).sort_values().plot.barh(title="F-тест")
+plt.tight_layout()
+plt.show()
+~~~
+
+**Пример вывода.** Наиболее сильную линейную связь с ценой показали площадь и число ванных. VarianceThreshold убирает только константы и не использует ответы. Повторяем этот шаг внутри каждой модели. Не удаляем другие поля только из-за низкого F, так как связь может быть нелинейной.
+
+<a id="record"></a>
+
+## B4. Одна функция для записи результатов
+
+Ячейку с пустой таблицей запускай один раз перед обучением. Если запустить её снова, таблица очистится.
+
+~~~python
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+~~~
+
+~~~python
+results = pd.DataFrame(columns=["MAE", "MSE", "RMSE", "R2"])
+~~~
+
+name — название модели, actual — настоящие значения, predicted — прогнозы. Строка results.loc[name] создаёт или обновляет запись по имени. Метрики считаем в исходных единицах цели, кроме MSE (квадрат единиц) и R² (безразмерная величина).
+
+~~~python
+def add_result(name, actual, predicted):
+    mae = mean_absolute_error(actual, predicted)
+    mse = mean_squared_error(actual, predicted)
+    rmse = np.sqrt(mse)
+    r2 = r2_score(actual, predicted)
+    results.loc[name] = [mae, mse, rmse, r2]
+    return results.sort_values("MAE").round(3)
+~~~
+
+<a id="fit"></a>
+
+## B5. Обучаем по одной модели
+
+Для каждой модели меняется только алгоритм и его настройки. make_pipeline соединяет подготовку, удаление констант и модель. GridSearchCV проверяет варианты на трёх разбиениях train. В sklearn ошибка возвращается со знаком минус, поэтому выводим отрицание best_score_. Лучший вариант автоматически обучается на всём train.
+
+**Как выбрать победителя.** Сначала выбери модель по минимальной MAE на CV. Затем сравни уже зафиксированные модели на тесте без повторного подбора параметров.
+
+~~~python
+from sklearn.model_selection import GridSearchCV
+from sklearn.linear_model import Ridge
+from sklearn.tree import DecisionTreeRegressor
+from sklearn.ensemble import RandomForestRegressor
+~~~
+
+#<a id="fit"></a>
+
+## B5.1. Ridge
+
+Линейная модель со штрафом за большие коэффициенты. Подбираем силу штрафа.
+
+~~~python
+model_ridge = make_pipeline(prep, VarianceThreshold(), Ridge(solver="lsqr"))
+~~~
+
+~~~python
+params_ridge = {"ridge__alpha": [0.1, 1, 10, 100]}
+~~~
+
+~~~python
+search_ridge = GridSearchCV(model_ridge, params_ridge, cv=3, scoring="neg_mean_absolute_error")
+search_ridge.fit(X_train, y_train)
+~~~
+
+~~~python
+print(search_ridge.best_params_)
+print("MAE на CV", -search_ridge.best_score_)
+~~~
+
+**Пример вывода.** Для модели «Ridge» лучшая настройка `alpha = 10`, средняя MAE на трёх разбиениях 757 792.
+#<a id="fit"></a>
+
+## B5.2. Дерево
+
+Дерево делит дома на группы по порогам. Ограничиваем глубину, чтобы проверить, насколько сложное дерево нужно.
+
+~~~python
+model_tree = make_pipeline(prep, VarianceThreshold(), DecisionTreeRegressor(random_state=42))
+~~~
+
+~~~python
+params_tree = {"decisiontreeregressor__max_depth": [3, 5, 8, None]}
+~~~
+
+~~~python
+search_tree = GridSearchCV(model_tree, params_tree, cv=3, scoring="neg_mean_absolute_error")
+search_tree.fit(X_train, y_train)
+~~~
+
+~~~python
+print(search_tree.best_params_)
+print("MAE на CV", -search_tree.best_score_)
+~~~
+
+**Пример вывода.** Для модели «Дерево» лучшая настройка `max_depth = 5`, средняя MAE на трёх разбиениях 861 619.
+#<a id="fit"></a>
+
+## B5.3. Лес
+
+Лес усредняет деревья. Проверяем несколько вариантов максимальной глубины.
+
+~~~python
+model_rf = make_pipeline(prep, VarianceThreshold(), RandomForestRegressor(n_estimators=80, random_state=42))
+~~~
+
+~~~python
+params_rf = {"randomforestregressor__max_depth": [5, 8, None]}
+~~~
+
+~~~python
+search_rf = GridSearchCV(model_rf, params_rf, cv=3, scoring="neg_mean_absolute_error")
+search_rf.fit(X_train, y_train)
+~~~
+
+~~~python
+print(search_rf.best_params_)
+print("MAE на CV", -search_rf.best_score_)
+~~~
+
+**Пример вывода.** Для модели «Лес» лучшая настройка `max_depth = 8`, средняя MAE на трёх разбиениях 761 485.
+
+### Выбор по обучению
+
+~~~python
+cv_mae = pd.Series({
+    "Ridge": -search_ridge.best_score_,
+    "Дерево": -search_tree.best_score_,
+    "Лес": -search_rf.best_score_
+})
+cv_mae.sort_values()
+~~~
+
+~~~python
+models = {"Ridge": search_ridge, "Дерево": search_tree, "Лес": search_rf}
+winner = cv_mae.idxmin()
+best = models[winner].best_estimator_
+print("Выбрана модель", winner)
+~~~
+
+**Пример вывода.** Среди трёх моделей минимальную среднюю MAE показала Ridge (757 792 ден. ед.). На новых данных проверяю этот выбор без повторного подбора.
+
+## B6. Прогнозы и таблица результатов
+
+~~~python
+y_pred_ridge = search_ridge.predict(X_test)
+~~~
+
+~~~python
+add_result("Ridge", y_test, y_pred_ridge)
+~~~
+
+~~~python
+y_pred_tree = search_tree.predict(X_test)
+~~~
+
+~~~python
+add_result("Дерево", y_test, y_pred_tree)
+~~~
+
+~~~python
+y_pred_rf = search_rf.predict(X_test)
+~~~
+
+~~~python
+add_result("Лес", y_test, y_pred_rf)
+~~~
+
+~~~python
+comparison = results.copy()
+comparison["MAE на CV"] = cv_mae
+comparison.sort_values("MAE на CV").round(3)
+~~~
+
+~~~python
+comparison.to_csv("comparison.csv", encoding="utf-8-sig")
+~~~
+
+~~~python
+results["MAE"].sort_values().plot.barh(title="Средняя абсолютная ошибка на тесте")
+plt.show()
+~~~
+
+**Пример вывода.** На тесте MAE выбранной модели равна 975 663 ден. ед. Это средняя величина промаха без учёта направления. Для MAE, MSE и RMSE лучше меньше, для R² — больше.
+
+## B7. Проверяем важность исходных полей
+
+Берём первый проверочный сгиб из обучения. Обучаем на оставшейся части копию модели, чтобы не изменить уже выбранную модель. Это пояснение результата, оно не меняет победителя.
+
+~~~python
+from sklearn.base import clone
+from sklearn.inspection import permutation_importance
+from sklearn.model_selection import KFold
+~~~
+
+~~~python
+i, j = next(KFold(n_splits=3).split(X_train))
+probe = clone(best)
+probe.fit(X_train.iloc[i], y_train.iloc[i])
+~~~
+
+~~~python
+perm = permutation_importance(probe, X_train.iloc[j], y_train.iloc[j],
+                              scoring="neg_mean_absolute_error", random_state=42)
+~~~
+
+~~~python
+importance = pd.Series(perm.importances_mean, index=X_train.columns)
+importance.sort_values().plot.barh(title="Рост MAE после перемешивания")
+plt.tight_layout()
+plt.show()
+~~~
+
+~~~python
+importance.sort_values(ascending=False).head(3)
+~~~
+
+**Пример вывода.** Наибольший рост ошибки дало перемешивание поля area. Оно важно для прогноза этой модели. Важность не доказывает причинную связь.
+
+## B8. Проверяем ошибки
+
+~~~python
+y_pred = best.predict(X_test)
+residuals = y_test - y_pred
+~~~
+
+~~~python
+plt.scatter(y_test, y_pred)
+plt.axline((0, 0), slope=1, color="red")
+plt.xlabel("Настоящая цена")
+plt.ylabel("Прогноз")
+plt.show()
+~~~
+
+~~~python
+plt.scatter(y_pred, residuals)
+plt.axhline(0, color="red")
+plt.xlabel("Прогноз")
+plt.ylabel("Факт минус прогноз")
+plt.show()
+~~~
+
+~~~python
+errors = pd.DataFrame({"Факт": y_test, "Прогноз": y_pred, "Остаток": residuals})
+errors.loc[residuals.abs().nlargest(5).index]
+~~~
+
+**Пример вывода.** Положительный остаток означает, что дом оценён слишком дёшево. Для самой большой по модулю ошибки фактическая цена равна 13,3 млн, прогноз — 7,92 млн. Для дорогих домов результаты нужно проверять отдельно.
+
+<a id="save"></a>
+
+## B9. Сохраняем модель и результаты
+
+**ЗАМЕНИ** описание и единицы. В словаре ниже лежит сама модель и информация, которую показывает готовое приложение. Если в другом задании нужен только конвейер, достаточно `joblib.dump(best, "regressor.joblib")`. Готовое приложение использует словарь.
+
+~~~python
+import joblib
+~~~
+
+~~~python
+bundle = {
+    "model": best,
+    "winner": winner,
+    "target": target,
+    "description": "Предсказываем цену дома по его характеристикам.",
+    "unit": "ден. ед.",
+    "rows": len(X_train),
+    "schema": schema.drop(index=target),
+    "num": num,
+    "cat": cat,
+    "metrics": results.loc[winner].to_dict()
+}
+~~~
+
+~~~python
+joblib.dump(bundle, "model.joblib")
+~~~
+
+~~~python
+saved = joblib.load("model.joblib")
+np.testing.assert_allclose(saved["model"].predict(X_test), y_pred)
+~~~
+
+~~~python
+Path("B").mkdir(exist_ok=True)
+with ZipFile("B/data.zip", "w", ZIP_DEFLATED) as archive:
+    archive.write("model.joblib")
+    archive.write("comparison.csv")
+    archive.writestr("train.csv", train.to_csv(index=False))
+    archive.writestr("test.csv", X_test.assign(**{target: y_test}).to_csv(index=False))
+~~~
+
+**Пример вывода B.** В B/data.zip сохранены сравнение моделей, конвейер с предобработкой и разбиения в исходных единицах. Проверила загрузку модели. Повторные прогнозы совпали.
+
+<a id="app"></a>
+
+# C · Проверяем приложение
+
+Сохраним десять строк без ответа. Укажи в приложении этот файл, чтобы не вводить признаки вручную.
+
+~~~python
+example = X_test.head(10).copy()
+example.to_csv("example.csv", index=False, encoding="utf-8-sig")
+~~~
+
+~~~python
+example["prediction"] = saved["model"].predict(example)
+example
+~~~
+
+**Запуск.** Скопируй [app.py](../../04_streamlit/app.py) в папку с model.joblib. В терминале этой папки выполни `python -m streamlit run app.py`. Выбери «Прогноз», загрузи example.csv и скачай predictions.csv. Сравни десять строк с таблицей выше. Для отдельного ID верни его в пример из df по индексам X_test до записи CSV и выбери короткий формат в приложении.
+
+**Пример вывода после проверки.** Для десяти домов получено десять числовых прогнозов. Первая строка совпадает с расчётом ноутбука. В отчёте укажи свою фактическую проверку и ограничения модели.
+
+**Для сдачи.** Сделай четыре скриншота — приветствие, страница прогноза, загруженный файл и открытый CSV с результатом. Подготовь презентацию. Если это требуется, положи в архив C код приложения, презентацию и модель. [План модуля C](../../02_modules/Module_C.md) · [Чек-лист](../../02_modules/Checklist.md).
+
+**Последняя ячейка отчёта.** Опиши содержимое каждого реально отправляемого архива. Замени учебные выводы своими и переименуй копию ноутбука по заданию.
