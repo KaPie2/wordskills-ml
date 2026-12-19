@@ -5,7 +5,18 @@ import pandas as pd
 import streamlit as st
 
 st.set_page_config(page_title="Прогноз по таблице", layout="wide")
-path = Path(__file__).with_name("model.joblib")
+# На экзамене достаточно app.py и собственной модели в одной папке.
+folder = Path(__file__).resolve().parent
+path = folder / "model.joblib"
+if not path.exists():
+    candidates = {
+        "Шаблон": folder.parent / "01_template" / "model.joblib",
+        "Housing": folder.parent / "03_housing" / "model.joblib",
+    }
+    available = {label: file for label, file in candidates.items() if file.is_file()}
+    if available:
+        label = st.sidebar.selectbox("Модель", list(available))
+        path = available[label]
 if not path.exists():
     st.warning("Завершите B6 и положите model.joblib рядом с app.py.")
     st.stop()
