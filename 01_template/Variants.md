@@ -69,7 +69,7 @@ display(train.nlargest(5, TARGET))
 from sklearn.metrics import mean_absolute_error
 feature = "area"
 experiments = []
-for fit, val in cv.split(X_train, y_train):
+for fit, val in (cv if isinstance(cv, list) else cv.split(X_train, y_train)):
     left, right = X_train.iloc[fit], X_train.iloc[val]
     target = y_train.iloc[fit]
     q1, q3 = left[feature].quantile([.25, .75])
@@ -194,28 +194,27 @@ display(pd.DataFrame(manual).T.sort_values("MAE"))
 
 **Прогноз будущего.** В A2 преобразуйте дату через pd.to_datetime, отсортируйте df по времени и добавьте исходную дату в DROP. В A3 поставьте shuffle=False в train_test_split. В B4.1 используйте `from sklearn.model_selection import TimeSeriesSplit` и `cv = TimeSeriesSplit(n_splits=3)`. При перекрывающихся горизонтах задайте gap. Не используйте случайную проверку из раздела manual.
 
-**Несколько строк на клиента.** В A1 добавьте client_id в DROP. Замените разбиение в A3 и сохраните порядок групп.
+**Несколько строк на клиента.** В A1 задайте GROUP_COL. Шаблон сам исключит поле из X, разделит по группам, сохранит их для B и применит GroupKFold. ID_COL задаёт поле выгрузки и может совпадать с GROUP_COL. JOIN_KEY нужен для уникальной строки, он не должен повторяться. Проверьте непересечение групп и объясните, почему обычное перемешивание завысило бы качество.
+
+**Готовое разбиение.** Если оба набора содержат целевую величину, добавьте столбец принадлежности в DROP и замените случайный блок A3 следующим. Если тест без цели, используйте его только как вход C. Не подставляйте вымышленные ответы для метрик.
 
 ~~~python
-from sklearn.model_selection import GroupShuffleSplit
-groups = data["client_id"]
-assert groups.notna().all()
-i, j = next(GroupShuffleSplit(n_splits=1, test_size=.2, random_state=SEED).split(X, y, groups))
-X_train, X_test, y_train, y_test = X.iloc[i], X.iloc[j], y.iloc[i], y.iloc[j]
-assert set(groups.iloc[i]).isdisjoint(groups.iloc[j])
-# В A6 внутри with ZipFile после открытия архива
-# z.writestr("groups.csv", groups.iloc[i].to_csv(index=False))
+part = data["part"]  # в A1 добавьте "part" в DROP
+assert set(part) == {"train", "test"}
+tr = part.eq("train")
+X_train, X_test = X.loc[tr], X.loc[~tr]
+y_train, y_test = y.loc[tr], y.loc[~tr]
 ~~~
 
+**Отдельная таблица ответов.** В A1 укажите Y_FILE и Y_SEP. Если есть уникальный ключ строки, задайте JOIN_KEY и проверьте тип в обеих таблицах. Без ключа используйте BY_POSITION только при подтверждённом общем порядке. Совпадения числа строк недостаточно. Применяйте EXCLUDE, сортировку и удаление дублей только после присоединения цели.
+
+**Много записей на один ID.** Для прогноза средней величины по объекту после C можно использовать следующий вариант. Для суммы применяйте sum только для непересекающихся слагаемых. Если нужен один прогноз на строку, агрегирование не требуется.
+
 ~~~python
-# В B4.1 вместо KFold. Список индексов можно использовать многократно.
-from sklearn.model_selection import GroupKFold
-with ZipFile("data.zip") as z:
-    g = pd.read_csv(z.open("groups.csv")).iloc[:, 0]
-assert len(g) == len(X_train) and g.nunique() >= 3
-cv = list(GroupKFold(n_splits=3).split(X_train, y_train, g))
-# В B5 вместо next(cv.split(...)) используйте i, j = cv[0]
-# В эксперименте с IQR используйте for fit, val in cv:
+assert id_col and output[id_col].notna().all()
+summary = output.groupby(id_col, as_index=False, sort=False)[prediction_name].mean()
+assert len(summary) == output[id_col].nunique()
+summary.to_csv("by_object.csv", index=False, encoding="utf-8-sig")
 ~~~
 
 <a id="errors"></a>

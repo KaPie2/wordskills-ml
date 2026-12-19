@@ -3,6 +3,8 @@
 ## B1. Восстановление из data.zip
 После перерыва достаточно архива из A и ячеек ниже. Если в PDF задана конкретная метрика, измените METRIC. Для MAE и RMSE меньшее значение лучше, для R² — большее. До B6 тест не участвует в выборе модели.
 
+Если выдали готовую таблицу, а рабочего архива нет, укажите её в FILE и при необходимости подключите Y_FILE в A1. Выполните A1–A6 для восстановления структуры. Проверьте уже выполненные преобразования, исключения и единицы измерения. Не применяйте повторно логарифмирование или пересчёт единиц. Если предоставлено готовое разбиение, сохраняйте его. Замените блок разбиения A3 на отделение по служебной колонке с заранее заданной частью выборки. Пример есть в памятке.
+
 ~~~python
 import json
 from zipfile import ZipFile
@@ -18,9 +20,12 @@ scoring = {"MAE": "neg_mean_absolute_error", "RMSE": "neg_root_mean_squared_erro
 with ZipFile("data.zip") as z:
     meta = json.loads(z.read("settings.json"))
     TARGET, num, cat, SEED = (meta[k] for k in ["target", "num", "cat", "seed"])
+    group_train = None
+    if meta.get("group_col"):
+        group_train = pd.read_csv(z.open("groups.csv"), dtype=str, keep_default_na=False).iloc[:, 0]
     def read_part(name):
         # Оставляем текстовые коды вроде 001 строками
-        return pd.read_csv(z.open(name), dtype={c: str for c in cat},
+        return pd.read_csv(z.open(name), dtype={c: str for c in cat + [meta.get("id_col")] if c},
                            keep_default_na=False, na_values=[""])
     train, test = read_part("train.csv"), read_part("test.csv")
     schema = pd.read_csv(z.open("schema.csv"), index_col=0, keep_default_na=False)
@@ -89,6 +94,8 @@ VarianceThreshold исключает константы без использо�
 
 Ridge — линейная модель со штрафом за большие коэффициенты. Дерево ищет пороги. Случайный лес усредняет деревья. Бустинг по очереди исправляет ошибки предыдущих деревьев. Для сравнения добавим простой прогноз константой. Время можно сократить, уменьшив n_estimators.
 
+**Обоснование для отчёта.** Пирсон нужен для линейной связи, Спирмен устойчивее к величине крайних значений, Кендалл проверяет согласованность порядка. Для связи с числовой целью F-тест даёт одномерную оценку, лес выявляет нелинейные зависимости и взаимодействия, а перестановка оценивает изменение ошибки выбранной модели. Сравните результаты двух методов с числами. Объясните, почему оставили или удалили конкретные поля. Для моделей сопоставьте линейность, нелинейные пороги и устойчивость ансамбля.
+
 ~~~python
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import make_pipeline, Pipeline
@@ -131,7 +138,15 @@ plt.show()
 Все значения — средние по сгибам CV. У MAE, MSE и RMSE лучше меньше, у R² — больше. Столбец σ показывает разброс основной метрики. После подбора эти оценки могут быть оптимистичными, поэтому один раз оцениваем победителя на отложенном тесте.
 
 ~~~python
-cv = KFold(n_splits=3, shuffle=True, random_state=SEED)
+if group_train is None:
+    cv = KFold(n_splits=3, shuffle=True, random_state=SEED)
+else:
+    from sklearn.model_selection import GroupKFold
+    assert len(group_train) == len(X_train)
+    splitter = GroupKFold(n_splits=min(3, group_train.nunique()))
+    cv = list(splitter.split(X_train, y_train, group_train))
+    for i, j in cv:
+        assert set(group_train.iloc[i]).isdisjoint(group_train.iloc[j])
 scores = {"MAE": "neg_mean_absolute_error", "MSE": "neg_mean_squared_error",
           "RMSE": "neg_root_mean_squared_error", "R2": "r2"}
 results, models = {}, {}
@@ -201,7 +216,7 @@ plt.show()
 ~~~python
 from sklearn.inspection import permutation_importance
 
-i, j = next(cv.split(X_train, y_train))
+i, j = cv[0] if isinstance(cv, list) else next(cv.split(X_train, y_train))
 probe = clone(best).fit(X_train.iloc[i], y_train.iloc[i])
 perm = permutation_importance(probe, X_train.iloc[j], y_train.iloc[j],
                               scoring=scoring, n_repeats=5, random_state=SEED)
@@ -215,9 +230,23 @@ plt.show()
 ## B6. Итоговый тест, остатки и сохранение
 MAE — средний модуль ошибки в единицах цели. MSE измеряется в квадрате единиц. RMSE сильнее реагирует на крупные промахи. Отрицательный R² означает результат хуже постоянного прогноза средним тестовой цели. MAPE нестабилен вблизи нуля, используйте его только для подходящих величин.
 
+Ниже выводим показатели всех зафиксированных моделей на одной отложенной выборке. Победитель уже выбран по CV. Не настраивайте параметры по итоговым ошибкам. Если в условии явно требуется ранжирование по тесту, покажите первый результат второй таблицы и укажите, что эта выборка участвовала в выборе.
+
 ~~~python
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
+def test_scores(model):
+    forecast = model.predict(X_test)
+    mse = mean_squared_error(y_test, forecast)
+    return {"MAE": mean_absolute_error(y_test, forecast), "MSE": mse,
+            "RMSE": np.sqrt(mse), "R2": r2_score(y_test, forecast)}
+
+test_table = pd.DataFrame({name: test_scores(model) for name, model in models.items()}).T
+test_table = test_table.sort_values(METRIC, ascending=METRIC != "R2")
+test_table.index.name = "Модель"
+display(test_table.round(4))
+print("Первое место на тесте:", test_table.index[0], "Выбор по CV:", winner)
+print("Тест минус CV у победителя:", test_table.loc[winner, METRIC] - table.loc[winner, METRIC])
 pred = best.predict(X_test)
 mse = mean_squared_error(y_test, pred)
 metrics = {"MAE": mean_absolute_error(y_test, pred), "MSE": mse,
@@ -264,4 +293,21 @@ if len(cols) >= 2:
     plt.show()
 ~~~
 
-**Вывод B.** «По итогам трёх разбиений выбрана … с параметрами … . Значение … на CV составило … против … у константы. На тесте прогноз в среднем отклоняется на … [единиц] по MAE. Наибольший рост ошибки при перемешивании дали … . На графике остатков …». Положительный остаток означает заниженный прогноз. Если разброс увеличивается вместе с прогнозом, укажите, где модель менее надёжна.
+**Вывод B.** «По итогам кросс-валидации выбрана … с параметрами … . Значение … на CV составило … против … у константы. На тесте прогноз в среднем отклоняется на … [единиц] по MAE. Наибольший рост ошибки при перемешивании дали … . На графике остатков …». Положительный остаток означает заниженный прогноз. Если разброс увеличивается вместе с прогнозом, укажите, где модель менее надёжна.
+
+~~~python
+from pathlib import Path
+from zipfile import ZIP_DEFLATED
+Path("B").mkdir(exist_ok=True)
+with ZipFile("B/data.zip", "w", ZIP_DEFLATED) as z:
+    # Сохраняем исходную схему входа, поскольку преобразования уже входят в модель
+    for name, frame in [("train", train), ("test", test)]:
+        z.writestr(name + ".csv", frame.to_csv(index=False).encode("utf-8-sig"))
+    z.writestr("schema.csv", schema.to_csv().encode("utf-8-sig"))
+    z.write("model.joblib")
+    z.write("comparison.csv")
+    z.writestr("test_metrics.csv", test_table.to_csv().encode("utf-8-sig"))
+    print("Сдача B:", z.namelist())
+~~~
+
+**Архив B/data.zip.** train.csv и test.csv — очищенные разбиения в формате входа конвейера с целью. schema.csv — описание полей. comparison.csv — средние оценки CV, разброс и настройки. test_metrics.csv — результаты на тесте. model.joblib — выбранная модель вместе с предобработкой и описанием. Для прогноза удалите из таблицы столбец цели. Объясните выбор метрики и минимум один крупный промах в единицах цели.
