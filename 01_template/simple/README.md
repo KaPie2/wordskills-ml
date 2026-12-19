@@ -301,38 +301,88 @@ print(train_ready.shape, test_ready.shape)
 
 ## A9. Сохраняем результат
 
-В примере архив содержит обработанные данные. В памяти оставляем исходное разбиение для B. Если ядро перезапустилось, выполни A ещё раз. Для большого числа категорий перед преобразованием в плотную таблицу проверь размер матрицы.
+Сохраним три CSV рядом с ноутбуком. ZIP создадим вручную через проводник. Для B оставляем в памяти исходные X_train и X_test. Если ядро перезапустилось, выполни A ещё раз.
+
+### 1. Возвращаем названия столбцов
+
+После кодирования у одного признака может появиться несколько столбцов. Получим их названия из prep.
 
 ~~~python
-from pathlib import Path
-from zipfile import ZipFile, ZIP_DEFLATED
+columns = prep.get_feature_names_out()
+print(columns)
+~~~
+
+В Housing сразу переходи к созданию таблиц. Если после кодирования получилась разреженная матрица, перед следующей ячейкой выполни этот блок. Для обычных массивов он не нужен. Если категорий очень много, сначала проверь размер матрицы — плотная копия может занять много памяти.
+
+~~~python
+train_ready = train_ready.toarray()
+test_ready = test_ready.toarray()
 ~~~
 
 ~~~python
-Path("A").mkdir(exist_ok=True)
+train_final = pd.DataFrame(train_ready, columns=columns)
 ~~~
 
 ~~~python
-for name, matrix, actual in [("train", train_ready, y_train), ("test", test_ready, y_test)]:
-    if hasattr(matrix, "toarray"):
-        matrix = matrix.toarray()
-    ready = pd.DataFrame(matrix, columns=prep.get_feature_names_out())
-    ready[target] = actual.to_numpy()
-    ready.to_csv(f"A/{name}.csv", index=False)
+test_final = pd.DataFrame(test_ready, columns=columns)
+~~~
+
+### 2. Возвращаем целевую переменную
+
+После разделения y_train и y_test сохранили исходные индексы, а новые таблицы нумеруются с нуля. Через to_numpy() добавляем цены в текущем порядке строк. Между этими шагами ничего не сортируем.
+
+~~~python
+train_final[target] = y_train.to_numpy()
+test_final[target] = y_test.to_numpy()
+~~~
+
+### 3. Проверяем результат
+
+~~~python
+display(train_final.head())
+display(test_final.head())
 ~~~
 
 ~~~python
-schema.to_csv("A/schema.csv", encoding="utf-8-sig")
+print("Обучение", train_final.shape)
+print("Тест", test_final.shape)
 ~~~
 
 ~~~python
-with ZipFile("A/data.zip", "w", ZIP_DEFLATED) as archive:
-    archive.write("A/train.csv", "train.csv")
-    archive.write("A/test.csv", "test.csv")
-    archive.write("A/schema.csv", "schema.csv")
+print("Пропусков в обучении", train_final.isna().sum().sum())
+print("Пропусков в тесте", test_final.isna().sum().sum())
 ~~~
 
-**Пример вывода A.** Архив A/data.zip содержит обучающую и тестовую таблицы с числовыми признаками и ценой, а также словарь исходных полей schema.csv. На этом месте сохрани копию отчёта для A.
+Для Housing ожидаем 436 и 109 строк, по 21 столбцу с учётом цены и ноль пропусков. Если видишь пропуски в цене, проверь шаг 2.
+
+### 4. Сохраняем CSV
+
+В таблицах с домами номера строк не нужны, поэтому ставим index=False. В schema оставляем индекс, потому что в нём названия полей.
+
+~~~python
+train_final.to_csv("train.csv", index=False)
+test_final.to_csv("test.csv", index=False)
+~~~
+
+~~~python
+schema.to_csv("schema.csv", encoding="utf-8-sig")
+~~~
+
+### 5. Создаём архив вручную
+
+В проводнике выдели только train.csv, test.csv и schema.csv. Нажми правой кнопкой мыши и выбери сжатие в ZIP. Назови архив data.zip, открой его и проверь три файла внутри. Исходные features.csv и target.csv в архив не добавляй.
+
+Перед сдачей A сохрани копию отчёта, закончив её следующей ячейкой. Подставь свои числа и фактический состав архива.
+
+**Результаты модуля A**
+
+После предобработки получила 20 входных признаков и числовую цель. В обучающей выборке 436 домов, в тестовой — 109. Пропущенных значений в подготовленных таблицах нет.
+
+В архиве data.zip три файла:
+
+- train.csv — обработанная обучающая выборка с ценой.
+- test.csv — обработанная тестовая выборка с ценой.
+- schema.csv — описания исходных полей, их типы, число пропусков и уникальных значений.
 
 # B · Исследуем связи и сравниваем модели
 
@@ -705,6 +755,9 @@ np.testing.assert_allclose(saved["model"].predict(X_test), y_pred)
 ~~~
 
 ~~~python
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+
 Path("B").mkdir(exist_ok=True)
 with ZipFile("B/data.zip", "w", ZIP_DEFLATED) as archive:
     archive.write("model.joblib")
